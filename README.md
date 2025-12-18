@@ -60,6 +60,10 @@ trtexec --onnx=models/policy_recomo.onnx --saveEngine=models/policy_recomo_fp16.
 
 This repo provides `ros2_nodes/recomo_rl_policy_node.py` for the base+arm policy.
 
+URDF path is required for FK:
+- Pass `--urdf /path/to/recomoDemo1.urdf`, or
+- Export `GIK_WBC9DOF_ROOT=/path/to/gikWBC9DOF` (expects `models/recomoDemo1/recomoDemo1.urdf` under it).
+
 Recommended runtime stack on Orin:
 - `recomo_reference_trajectory` (from gikWBC9DOF) publishes `/recomo/reference/*`
 - `recomo_rl_policy_node` (this repo) publishes base+arm commands

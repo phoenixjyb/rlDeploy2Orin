@@ -63,7 +63,12 @@ def main() -> None:
 
     urdf_path = (args.urdf or "").strip() or default_recomo_urdf_path()
     if not urdf_path:
-        raise SystemExit("Set --urdf or export GIK_WBC9DOF_ROOT so default recomo URDF can be found.")
+        # Dev convenience fallback (not required for Orin deployment).
+        fallback = Path("/home/converge/data/yanbo/gikWBC9DOF/models/recomoDemo1/recomoDemo1.urdf")
+        if fallback.is_file():
+            urdf_path = str(fallback)
+        else:
+            raise SystemExit("Set --urdf or export GIK_WBC9DOF_ROOT so default recomo URDF can be found.")
 
     fk = URDFKinematics.from_file(urdf_path)
 

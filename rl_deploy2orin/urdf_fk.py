@@ -285,5 +285,7 @@ class URDFKinematics:
 
 def default_recomo_urdf_path() -> str:
     """Default URDF path, expected to match gikWBC9DOF layout."""
-    root = os.environ.get("GIK_WBC9DOF_ROOT", "/home/converge/data/yanbo/gikWBC9DOF")
+    root = os.environ.get("GIK_WBC9DOF_ROOT", "")
+    if not root:
+        return ""
     return str(Path(root) / "models" / "recomoDemo1" / "recomoDemo1.urdf")
