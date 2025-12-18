@@ -42,7 +42,7 @@ Policy → command mapping (matches training env `MobileMMTrajEnv`):
 - ROS2 Humble installed (`rclpy` available).
 - Python deps (suggested):
   - `numpy`
-  - `onnxruntime-gpu` (or `onnxruntime` CPU)
+  - `onnxruntime` (CPU by default; on Orin you can swap in an NVIDIA-built onnxruntime with TensorRT EP if available)
   - `pyyaml`
 
 ## TensorRT (optional)
@@ -66,4 +66,3 @@ Recommended runtime stack on Orin:
 - `recomo_gimbal_controller_node` (from gikWBC9DOF) publishes gimbal commands
 
 We’ll wire up the exact launch flow once the Orin workspace layout is confirmed.
-
