@@ -137,7 +137,8 @@ class OnnxPolicy:
         strict_provider: bool = False,
         session_options=None,
     ) -> None:
-        ensure_venv_cuda_ld_library_path()
+        if (provider or "auto").strip().lower() not in {"cpu"}:
+            ensure_venv_cuda_ld_library_path()
         try:
             import onnxruntime as ort
         except Exception as exc:  # pragma: no cover
