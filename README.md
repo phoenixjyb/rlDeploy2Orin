@@ -64,6 +64,11 @@ URDF path is required for FK:
 - Pass `--urdf /path/to/recomoDemo1.urdf`, or
 - Export `GIK_WBC9DOF_ROOT=/path/to/gikWBC9DOF` (expects `models/recomoDemo1/recomoDemo1.urdf` under it).
 
+Target / lookahead (match training):
+- Default `--target_mode auto`:
+  - Uses `/recomo/reference/index` if present, else uses a speed-profile over the path length (training-style).
+- Lookahead points use a distance gap (`--lookahead_gap_m`, default `0.1m`) like the training env.
+
 Recommended runtime stack on Orin:
 - `recomo_reference_trajectory` (from gikWBC9DOF) publishes `/recomo/reference/*`
 - `recomo_rl_policy_node` (this repo) publishes base+arm commands

@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from rl_deploy2orin.onnx_policy import OnnxPolicy
 from rl_deploy2orin.recomo_obs import RecomoObsBuilder, body_vel_to_world, yaw_from_quat_xyzw
+from rl_deploy2orin.trajectory import SpeedProfileTarget, cumulative_lengths_xyz, lookahead_points
 from rl_deploy2orin.urdf_fk import URDFKinematics, default_recomo_urdf_path
 
 
@@ -133,6 +134,17 @@ def main() -> None:
     p.add_argument("--urdf", type=str, default="")
     p.add_argument("--provider", type=str, default="auto", help="auto|tensorrt|cuda|cpu")
     p.add_argument("--rate_hz", type=float, default=10.0)
+    p.add_argument(
+        "--target_mode",
+        type=str,
+        default="auto",
+        help="auto|reference_index|speed_profile (auto uses reference_index if available, else speed_profile)",
+    )
+    p.add_argument("--lookahead_gap_m", type=float, default=0.1, help="Lookahead gap distance (meters)")
+    p.add_argument("--traj_step_dt", type=float, default=0.0, help="Trajectory step dt (s). 0 => 1/rate_hz")
+    p.add_argument("--traj_cruise_speed", type=float, default=0.2, help="Speed profile cruise speed (m/s)")
+    p.add_argument("--traj_ramp_up_time", type=float, default=2.0, help="Speed profile ramp-up time (s)")
+    p.add_argument("--traj_ramp_down_time", type=float, default=2.0, help="Speed profile ramp-down time (s)")
     p.add_argument("--enabled", action="store_true", help="Start publishing commands immediately (unsafe).")
     p.add_argument("--dry_run", action="store_true", help="Do not publish commands; log only.")
     args = p.parse_args()
@@ -181,6 +193,17 @@ def main() -> None:
             self._ref_pose: Optional[PoseStamped] = None
             self._ref_idx: Optional[int] = None
             self._path_xyz: Optional[np.ndarray] = None  # (N,3)
+            self._path_cum_len: Optional[np.ndarray] = None  # (N,)
+
+            step_dt = float(args.traj_step_dt) if float(args.traj_step_dt) > 0.0 else 1.0 / max(
+                1e-3, float(args.rate_hz)
+            )
+            self._target_profile = SpeedProfileTarget(
+                step_dt=step_dt,
+                cruise_speed=float(args.traj_cruise_speed),
+                ramp_up_time=float(args.traj_ramp_up_time),
+                ramp_down_time=float(args.traj_ramp_down_time),
+            )
 
             self.pub_cmd_vel = self.create_publisher(Twist, self.cfg.topics.chassis_cmd_vel, 10)
             self.pub_arm_cmd = self.create_publisher(TwistStamped, self.cfg.topics.arm_joint_command, 10)
@@ -227,6 +250,8 @@ def main() -> None:
                 xyz[i, 1] = float(ps.pose.position.y)
                 xyz[i, 2] = float(ps.pose.position.z)
             self._path_xyz = xyz
+            self._path_cum_len = cumulative_lengths_xyz(xyz)
+            self._target_profile.reset()
 
         def _publish_zero(self) -> None:
             if self.dry_run:
@@ -266,22 +291,38 @@ def main() -> None:
 
             return q_urdf_yaw, q_urdf_pitch, qd_urdf_yaw, qd_urdf_pitch, q_hw_0, q_hw_1
 
-        def _compute_target_and_lookahead(self) -> tuple[np.ndarray, np.ndarray, float]:
+        def _compute_target_and_lookahead(self, *, enabled: bool) -> tuple[np.ndarray, np.ndarray, float]:
             # target: (3,), lookahead_flat: (15,), remain_ratio: float
             path = self._path_xyz
             idx = self._ref_idx
+            cum = self._path_cum_len
 
-            if path is not None and path.size > 0 and idx is not None:
+            mode = (args.target_mode or "auto").strip().lower()
+            if mode not in {"auto", "reference_index", "speed_profile"}:
+                raise ValueError(f"Unknown --target_mode={args.target_mode!r}")
+
+            use_ref_idx = bool(mode == "reference_index" or (mode == "auto" and idx is not None))
+
+            if path is not None and path.size > 0:
                 n = int(path.shape[0])
-                i = int(np.clip(int(idx), 0, n - 1))
+                if use_ref_idx:
+                    i = int(np.clip(int(idx or 0), 0, n - 1))
+                else:
+                    if cum is None or cum.size != n:
+                        cum = cumulative_lengths_xyz(path)
+                        self._path_cum_len = cum
+                    if enabled:
+                        self._target_profile.step()
+                    i = int(np.clip(self._target_profile.traj_index(cum), 0, n - 1))
+
                 target = path[i].astype(np.float32)
-
-                look = np.zeros((self.obs_builder.lookahead_num, 3), dtype=np.float32)
-                for k in range(self.obs_builder.lookahead_num):
-                    j = int(np.clip(i + 1 + k, 0, n - 1))
-                    look[k, :] = path[j]
+                look = lookahead_points(
+                    path_xyz=path,
+                    traj_id=i,
+                    fut_gap_m=float(args.lookahead_gap_m),
+                    ahead_num=int(self.obs_builder.lookahead_num),
+                )
                 look_flat = look.reshape(-1)
-
                 remain = float(np.clip((n - i) / max(1, n), 0.0, 1.0))
                 return target, look_flat, remain
 
@@ -352,7 +393,7 @@ def main() -> None:
                 self._publish_zero()
                 return
 
-            target, look_flat, remain = self._compute_target_and_lookahead()
+            target, look_flat, remain = self._compute_target_and_lookahead(enabled=bool(self.enabled))
 
             obs = self.obs_builder.build_obs(
                 base_x=px,
